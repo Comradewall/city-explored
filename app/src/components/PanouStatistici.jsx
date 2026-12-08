@@ -1,64 +1,76 @@
 import { useEffect, useState } from 'react'
+import { getStatistici } from '../api/statistici.js'
 
-export default function PanouStatistici() {
-  const [destinatii, setDestinatii] = useState([])
-  const [incarcare, setIncarcare] = useState(true)
-  const [eroare, setEroare] = useState(null)
+// Cifrele sunt calculate în SQL (COUNT, SUM) de server; panoul doar le afișează.
+// `total` schimbat (o destinație nouă) reia cererea.
+export default function PanouStatistici({ total }) {
   const [prag, setPrag] = useState('3')
+  const [tara, setTara] = useState('')
+  const [date, setDate] = useState(null)
+  const [eroare, setEroare] = useState(null)
+
+  const pragValid = Number.isInteger(Number(prag)) && Number(prag) >= 1
 
   useEffect(() => {
+    if (!pragValid) return
+
+    let anulat = false // ignoră răspunsurile întârziate ale unei cereri depășite
+
     async function incarca() {
       try {
-        const response = await fetch('http://localhost:3001/destinatii')
-        if (!response.ok) {
-          throw new Error(`Serverul a răspuns cu ${response.status}`)
-        }
-        const date = await response.json()
-        setDestinatii(date)
+        const rezultat = await getStatistici(prag, tara.trim())
+        if (anulat) return
+        setDate(rezultat)
+        setEroare(null)
       } catch (err) {
-        setEroare(err.message)
-      } finally {
-        setIncarcare(false) // corectura 5: și la eroare
+        if (!anulat) setEroare(err.message)
       }
     }
 
     incarca()
-  }, [])
+    return () => {
+      anulat = true
+    }
+  }, [prag, tara, total, pragValid])
 
-  if (incarcare) {
-    return <p className="stare">Se încarcă statisticile...</p>
+  let continut
+  if (!pragValid) {
+    continut = <p className="gol">Pragul trebuie să fie un număr întreg pozitiv.</p>
+  } else if (eroare) {
+    continut = <p className="stare eroare">Statistici indisponibile: {eroare}</p>
+  } else if (date === null) {
+    continut = <p className="stare">Se încarcă statisticile...</p>
+  } else if (date.destinatii === 0) {
+    continut = <p className="gol">Nicio destinație cu cel puțin {prag} zile.</p>
+  } else {
+    continut = (
+      <ul>
+        <li>Destinații: {date.destinatii}</li>
+        <li>Total zile: {date.zile}</li>
+        <li>Media: {date.medie.toFixed(1)} zile</li>
+      </ul>
+    )
   }
-
-  if (eroare) {
-    return <p className="stare eroare">Statistici indisponibile: {eroare}</p>
-  }
-
-  const filtrate = destinatii.filter((d) => d.zile >= Number(prag)) // corectura 3: >=
-  const totalZile = filtrate.reduce((suma, d) => suma + d.zile, 0) // corectura 1: doar cele filtrate
-  const medie = filtrate.length === 0 ? 0 : totalZile / filtrate.length
 
   return (
     <section className="panou">
       <h2>Statistici</h2>
       <label>
         Cel puțin{' '}
-        <input
-          type="number"
-          value={prag}
-          onChange={(event) => setPrag(event.target.value)} // corectura 4
-        />{' '}
+        <input type="number" value={prag} onChange={(event) => setPrag(event.target.value)} />{' '}
         zile
+      </label>{' '}
+      <label>
+        Țara{' '}
+        <input
+          className="camp-tara"
+          type="text"
+          placeholder="toate"
+          value={tara}
+          onChange={(event) => setTara(event.target.value)}
+        />
       </label>
-      {filtrate.length === 0 && ( // corectura 2: condiție booleană
-        <p className="gol">Nicio destinație cu cel puțin {prag} zile.</p>
-      )}
-      {filtrate.length > 0 && (
-        <ul>
-          <li>Destinații: {filtrate.length}</li>
-          <li>Total zile: {totalZile}</li>
-          <li>Media: {medie.toFixed(1)} zile</li>
-        </ul>
-      )}
+      {continut}
     </section>
   )
 }
